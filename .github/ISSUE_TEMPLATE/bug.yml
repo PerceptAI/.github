@@ -1,0 +1,41 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw. Exact error text, numbers, the step reached.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: >-
+        The inputs (a dated or versioned copy, never "latest"), the commit, the exact command or clicks, and where
+        it ran.
+      placeholder: |
+        Input: <path or id of the input>
+        Commit: <repo>@<sha>
+        Command: ...
+        Machine / environment: ...
+    validations:
+      required: true
+  - type: textarea
+    id: resources
+    attributes:
+      label: Resources
+      description: Images (drag them here), logs, related issues.
+  - type: textarea
+    id: ideas
+    attributes:
+      label: Ideas (optional)
+      description: Suspected cause or fixes to try.
