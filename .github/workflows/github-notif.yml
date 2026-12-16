@@ -34,8 +34,11 @@ jobs:
 
           with open(os.environ["GITHUB_EVENT_PATH"]) as f:
               event = json.load(f)
+          def escape(text):  # a PR title or branch name must not be able to ping <!channel>
+              return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
           pr, sender = event["pull_request"], event["sender"]
-          target, did = pr["user"], "merged for"
+          target, did = pr["user"], f"merged to {escape(pr['base']['ref'])} for"
           if "review" in event:
               did = "reviewed for"
           elif event["action"] == "assigned":
@@ -46,9 +49,7 @@ jobs:
           slack_id = json.loads(os.environ["SLACK_IDS"]).get(target["login"])
           who = f"<@{slack_id}>" if slack_id else target["login"]
           repo = event["repository"]["name"]
-          # Escaped, so that a PR title cannot ping <!channel>.
-          title = pr["title"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-          text = f"PR #{pr['number']} *{title}* on {repo} has been {did} {who}. <{pr['html_url']}|Go to PR>"
+          text = f"PR #{pr['number']} *{escape(pr['title'])}* on {repo} has been {did} {who}. <{pr['html_url']}|Go to PR>"
           request = urllib.request.Request(
               "https://slack.com/api/chat.postMessage",
               data=json.dumps({"channel": os.environ["CHANNEL"], "text": text, "unfurl_links": False}).encode(),
