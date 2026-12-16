@@ -32,28 +32,23 @@ jobs:
         run: |
           import json, os, sys, urllib.request
 
-          def escape(text):  # a PR title must not be able to ping <!channel>
-              return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
           with open(os.environ["GITHUB_EVENT_PATH"]) as f:
               event = json.load(f)
-          pr, sender, review = event["pull_request"], event["sender"], event.get("review")
-          target, link = pr["user"], pr["html_url"]
-          if review:
-              link = review["html_url"]
-              states = {"approved": "approved", "changes_requested": "requested changes on"}
-              did = states.get(review["state"].lower(), "commented on") + " your PR"
+          pr, sender = event["pull_request"], event["sender"]
+          target, did = pr["user"], "merged for"
+          if "review" in event:
+              did = "reviewed for"
           elif event["action"] == "assigned":
-              target, did = event["assignee"], "assigned you the PR"
-          else:
-              did = "merged your PR"
+              target, did = event["assignee"], "assigned to"
           if target["type"] == "Bot" or target["login"] == sender["login"]:
               sys.exit(0)
 
           slack_id = json.loads(os.environ["SLACK_IDS"]).get(target["login"])
           who = f"<@{slack_id}>" if slack_id else target["login"]
-          name = f"{event['repository']['name']} #{pr['number']}"
-          text = f"{who} *{sender['login']}* {did} <{link}|{name}>: {escape(pr['title'])}"
+          repo = event["repository"]["name"]
+          # Escaped, so that a PR title cannot ping <!channel>.
+          title = pr["title"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+          text = f"PR #{pr['number']} *{title}* on {repo} has been {did} {who}. <{pr['html_url']}|Go to PR>"
           request = urllib.request.Request(
               "https://slack.com/api/chat.postMessage",
               data=json.dumps({"channel": os.environ["CHANNEL"], "text": text, "unfurl_links": False}).encode(),
