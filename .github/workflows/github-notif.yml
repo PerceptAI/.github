@@ -46,7 +46,9 @@ jobs:
           slack_id = json.loads(os.environ["SLACK_IDS"]).get(target["login"])
           who = f"<@{slack_id}>" if slack_id else target["login"]
           repo = event["repository"]["name"]
-          text = f"PR #{pr['number']} on {repo} has been {did} {who}. <{pr['html_url']}|Go to PR>"
+          # Escaped, so that a PR title cannot ping <!channel>.
+          title = pr["title"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+          text = f"PR #{pr['number']} *{title}* on {repo} has been {did} {who}. <{pr['html_url']}|Go to PR>"
           request = urllib.request.Request(
               "https://slack.com/api/chat.postMessage",
               data=json.dumps({"channel": os.environ["CHANNEL"], "text": text, "unfurl_links": False}).encode(),
