@@ -1,0 +1,65 @@
+# Pings people in Slack #github-notif: the author when their PR is reviewed or merged, the assignee
+# when a PR is assigned. Silent when people act on their own PR, and for bots.
+#
+# Called by the file .github/workflows/github-notif.yml of each repo. Organization settings used:
+#   secret   SLACK_BOT_TOKEN       bot token of the Slack app "github-notif"
+#   variable SLACK_NOTIF_CHANNEL   id of the Slack channel
+#   variable SLACK_IDS             JSON, GitHub login -> Slack member id (add new teammates here)
+name: github-notif
+on:
+  workflow_call:
+    secrets:
+      SLACK_BOT_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  ping:
+    if: >-
+      (github.event_name == 'pull_request_review' && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'pull_request' &&
+       (github.event.action == 'assigned' || github.event.pull_request.merged))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post in Slack
+        shell: python
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CHANNEL: ${{ vars.SLACK_NOTIF_CHANNEL }}
+          SLACK_IDS: ${{ vars.SLACK_IDS }}
+        run: |
+          import json, os, sys, urllib.request
+
+          def escape(text):  # a PR title must not be able to ping <!channel>
+              return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              event = json.load(f)
+          pr, sender, review = event["pull_request"], event["sender"], event.get("review")
+          target, link = pr["user"], pr["html_url"]
+          if review:
+              link = review["html_url"]
+              states = {"approved": "approved", "changes_requested": "requested changes on"}
+              did = states.get(review["state"].lower(), "commented on") + " your PR"
+          elif event["action"] == "assigned":
+              target, did = event["assignee"], "assigned you the PR"
+          else:
+              did = "merged your PR"
+          if target["type"] == "Bot" or target["login"] == sender["login"]:
+              sys.exit(0)
+
+          slack_id = json.loads(os.environ["SLACK_IDS"]).get(target["login"])
+          who = f"<@{slack_id}>" if slack_id else target["login"]
+          name = f"{event['repository']['name']} #{pr['number']}"
+          text = f"{who} *{sender['login']}* {did} <{link}|{name}>: {escape(pr['title'])}"
+          request = urllib.request.Request(
+              "https://slack.com/api/chat.postMessage",
+              data=json.dumps({"channel": os.environ["CHANNEL"], "text": text, "unfurl_links": False}).encode(),
+              headers={"Content-Type": "application/json; charset=utf-8",
+                       "Authorization": "Bearer " + os.environ["SLACK_BOT_TOKEN"]})
+          with urllib.request.urlopen(request, timeout=15) as reply:
+              result = json.load(reply)
+          if not result["ok"]:
+              sys.exit(f"Slack refused the message: {result['error']}")
