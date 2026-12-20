@@ -29,6 +29,11 @@ inputs:
     description: Address where the deployed service can be opened (optional)
     required: false
     default: ""
+  commit-title:
+    description: >-
+      Title of the merged commit, "<title> (#12)", when it is not the commit that started the run (optional)
+    required: false
+    default: ""
   channel:
     description: Id of the Slack channel
     required: true
@@ -45,6 +50,7 @@ runs:
         ENVIRONMENT: ${{ inputs.environment }}
         VERSION: ${{ inputs.version }}
         URL: ${{ inputs.url }}
+        COMMIT_TITLE: ${{ inputs.commit-title }}
         CHANNEL: ${{ inputs.channel }}
         SLACK_BOT_TOKEN: ${{ inputs.slack-bot-token }}
       run: |
@@ -59,8 +65,11 @@ runs:
         # request #12 from <branch>", an empty line, then the title.
         cause = f"started by {escape(env['GITHUB_ACTOR'])}"
         try:
-            with open(env["GITHUB_EVENT_PATH"]) as f:
-                lines = ((json.load(f).get("head_commit") or {}).get("message") or "").splitlines()
+            message = env["COMMIT_TITLE"]
+            if not message:
+                with open(env["GITHUB_EVENT_PATH"]) as f:
+                    message = (json.load(f).get("head_commit") or {}).get("message") or ""
+            lines = message.splitlines()
             squash = re.fullmatch(r"(.+) \(#(\d+)\)", lines[0]) if lines else None
             merge = re.match(r"Merge pull request #(\d+) ", lines[0]) if lines else None
             title = number = None
@@ -72,7 +81,10 @@ runs:
             if number:
                 title = re.sub(r"^\w+(\([^)]*\))?!?: ", "", title.strip())  # drop "feat(ci): "
                 pr_url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/pull/{number}"
-                cause = f'"{escape(title)}" (<{pr_url}|#{number}>), merged by {escape(env["GITHUB_ACTOR"])}'
+                link = f"<{pr_url}|#{number}>"
+                # A release PR is titled "<service> <version>": the message already says both.
+                what = f"PR {link}" if title == f"{env['SERVICE']} {env['VERSION']}" else f'"{escape(title)}" ({link})'
+                cause = f"{what}, merged by {escape(env['GITHUB_ACTOR'])}"
         except Exception as error:
             print(f"::warning::Could not read which pull request was deployed: {error}")
         icon = ":rocket:" if env["ENVIRONMENT"].lower() in ("prod", "production") else ":package:"
