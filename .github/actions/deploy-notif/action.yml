@@ -1,0 +1,73 @@
+# Posts one line in Slack #deployments: "New version of <service> deployed on <environment>".
+#
+# Used as a step of a repo's deploy job, right after the deploy step succeeded:
+#   - uses: PerceptAI/.github/.github/actions/deploy-notif@main
+#     with:
+#       service: archimedes-inference
+#       environment: dev
+#       version: sha-1a2b3c4d5e6f
+#       channel: ${{ vars.SLACK_DEPLOY_CHANNEL }}
+#       slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+# Organization settings used by the callers:
+#   secret   SLACK_BOT_TOKEN        bot token of the Slack app "github-notif" (invite the app in the channel)
+#   variable SLACK_DEPLOY_CHANNEL   id of the Slack channel
+# A Slack failure never fails the deploy job: it prints a warning.
+name: deploy-notif
+description: Say in Slack that a service was deployed
+inputs:
+  service:
+    description: Name of what was deployed, e.g. archimedes-inference
+    required: true
+  environment:
+    description: Where it was deployed, e.g. dev or prod
+    required: true
+  version:
+    description: Version that was deployed, e.g. sha-1a2b3c4d5e6f or v1.2.3
+    required: true
+  url:
+    description: Address where the deployed service can be opened (optional)
+    required: false
+    default: ""
+  channel:
+    description: Id of the Slack channel
+    required: true
+  slack-bot-token:
+    description: Bot token of the Slack app
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Post in Slack
+      shell: python
+      env:
+        SERVICE: ${{ inputs.service }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        VERSION: ${{ inputs.version }}
+        URL: ${{ inputs.url }}
+        CHANNEL: ${{ inputs.channel }}
+        SLACK_BOT_TOKEN: ${{ inputs.slack-bot-token }}
+      run: |
+        import json, os, urllib.request
+
+        def escape(text):  # an input must not be able to ping <!channel>
+            return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+        env = os.environ
+        run_url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
+        icon = ":rocket:" if env["ENVIRONMENT"].lower() in ("prod", "production") else ":package:"
+        text = (f"{icon} New version of *{escape(env['SERVICE'])}* deployed on *{escape(env['ENVIRONMENT'])}*: "
+                f"`{escape(env['VERSION'])}`, started by {escape(env['GITHUB_ACTOR'])}. <{run_url}|See the run>")
+        if env["URL"]:
+            text += f" · <{escape(env['URL'])}|Open it>"
+        try:
+            request = urllib.request.Request(
+                "https://slack.com/api/chat.postMessage",
+                data=json.dumps({"channel": env["CHANNEL"], "text": text, "unfurl_links": False}).encode(),
+                headers={"Content-Type": "application/json; charset=utf-8",
+                         "Authorization": "Bearer " + env["SLACK_BOT_TOKEN"]})
+            with urllib.request.urlopen(request, timeout=15) as reply:
+                result = json.load(reply)
+            if not result["ok"]:
+                print(f"::warning::Slack refused the deploy message: {result['error']}")
+        except Exception as error:
+            print(f"::warning::Could not post the deploy message in Slack: {error}")
